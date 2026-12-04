@@ -54,8 +54,8 @@ type Recipe = { id: string; title: string; description: string | null; source_ty
 
 
 // Version und Build an einer Stelle (Nick: bei jedem Update anpassen und im Chat bestätigen).
-const APP_VERSION = '0.3.63'
-const APP_BUILD = '04.12.26-BW'
+const APP_VERSION = '0.3.64'
+const APP_BUILD = '04.12.26-BX'
 
 // 0.3.56 (Nick): auf dem Handy unten nur Übersicht, Wochenplan, Einkauf, Was kochen? und „Mehr“ – der Rest liegt unter „Mehr“.
 const phoneNav: Tab[] = ['overview', 'planner', 'shopping', 'cook']

@@ -3,7 +3,7 @@ import { recipeMatches } from '../src/lib/recipeSearch.ts'
 import { breakfastSections, weekAmount, weekGroups } from '../src/lib/quickPicks.ts'
 import { applyGlutenYeast, buildHistamineMessages, buildRecipeMessages, glutenYeastPenalty, parseHistamine, parseHistamineBatch, parseRecipeAnswer } from '../src/lib/recipeAi.ts'
 import { groupForMeal, matchRecipeGroup } from '../src/lib/recipeGroups.ts'
-import { compareMatches, matchRecipeToPantry } from '../src/lib/pantryMatch.ts'
+import { compareMatches, isAlmost, matchRecipeToPantry, missingText } from '../src/lib/pantryMatch.ts'
 import { rankFoods } from '../src/lib/foodSearch.ts'
 import { bestBeforeFor } from '../src/lib/shelfLife.ts'
 import { weekExpiries } from '../src/lib/expiry.ts'
@@ -479,6 +479,32 @@ console.log('\n18) Schnellauswahl Frühstück / Woche (0.3.60)')
   expect(label(w[2].sections) === 'Getränke:Orangensaft+Milch', 'Getränke ohne Koch-Wein (Marsala), mit Milch')
   expect(weekAmount(foods[5]).quantity === 6 && weekAmount(foods[5]).unit === 'Stk' && weekAmount(foods[12]).quantity === 175 && weekAmount(foods[12]).unit === 'g', 'Wochenmenge: übliche Packung, Stück-Obst 6 Stk')
   expect(w[3].sections.find(s => s.label === 'Aufschnitt')!.items[0].quantity === 100, 'Frühstück in der Wochenliste: in Packungen (Salami 100 g)')
+}
+
+console.log('\n19) Was kochen? – „Fast komplett“ (genau eine Zutat fehlt)')
+{
+  const foods = [{ id: 'salz', name: 'Salz', is_staple: true }, { id: 'kart', name: 'Kartoffeln' }, { id: 'zwiebel', name: 'Zwiebel' }, { id: 'mehl', name: 'Weizenmehl' }, { id: 'hack', name: 'Hackfleisch' }]
+  const pantry = [
+    { food_item_id: 'kart', name: 'Kartoffeln', quantity: 2000, unit: 'g', best_before: '2026-12-06' },
+    { food_item_id: 'mehl', name: 'Weizenmehl', quantity: 100, unit: 'g', best_before: null },
+  ]
+  const soon = '2026-12-08'
+  const ing = (id: string, name: string, quantity: number, unit: string, optional = false) => ({ food_item_id: id, name, quantity, unit, is_optional: optional })
+  const komplett = matchRecipeToPantry([ing('kart', 'Kartoffeln', 500, 'g'), ing('salz', 'Salz', 1, 'TL')], pantry, foods, soon)
+  expect(komplett.complete && !isAlmost(komplett), 'Alles da → komplett, nicht „fast komplett“')
+  const eine = matchRecipeToPantry([ing('kart', 'Kartoffeln', 500, 'g'), ing('zwiebel', 'Zwiebel', 2, 'Stk'), ing('salz', 'Salz', 1, 'TL')], pantry, foods, soon)
+  expect(isAlmost(eine) && eine.missing[0].name === 'Zwiebel' && eine.have === 2 && eine.total === 3, 'Eine Zutat fehlt (Zwiebel) → fast komplett, 2 von 3 da')
+  expect(missingText(eine.missing[0]) === 'Zwiebel (2 Stk)', 'Text: „Zwiebel (2 Stk)“')
+  const knapp = matchRecipeToPantry([ing('kart', 'Kartoffeln', 500, 'g'), ing('mehl', 'Weizenmehl', 250, 'g')], pantry, foods, soon)
+  expect(isAlmost(knapp) && knapp.missing[0].short && missingText(knapp.missing[0]) === 'Weizenmehl (noch 150 g)', 'Menge reicht nicht (100 von 250 g) → fast komplett, „noch 150 g“')
+  const zwei = matchRecipeToPantry([ing('kart', 'Kartoffeln', 500, 'g'), ing('zwiebel', 'Zwiebel', 2, 'Stk'), ing('hack', 'Hackfleisch', 300, 'g')], pantry, foods, soon)
+  expect(!isAlmost(zwei) && zwei.missing.length === 2, 'Zwei Zutaten fehlen → nicht „fast komplett“')
+  const optional = matchRecipeToPantry([ing('kart', 'Kartoffeln', 500, 'g'), ing('zwiebel', 'Zwiebel', 2, 'Stk', true)], pantry, foods, soon)
+  expect(optional.complete && !isAlmost(optional), 'Optionale Zutat zählt nicht als fehlend')
+  const ohneMenge = matchRecipeToPantry([ing('kart', 'Kartoffeln', 500, 'g'), { food_item_id: 'hack', name: 'Hackfleisch', quantity: null as unknown as number, unit: '' }], pantry, foods, soon)
+  expect(isAlmost(ohneMenge) && missingText(ohneMenge.missing[0]) === 'Hackfleisch', 'Fehlende Zutat ohne Mengenangabe → nur der Name')
+  const rows = [{ match: eine, rating: 6, title: 'B' }, { match: komplett, rating: 5, title: 'A' }].sort(compareMatches)
+  expect(rows[0].title === 'A', 'Sortierung unverändert: komplett vor fast komplett')
 }
 
 console.log(failed ? '\n' + failed + ' Prüfung(en) fehlgeschlagen' : '\nAlle Prüfungen bestanden')

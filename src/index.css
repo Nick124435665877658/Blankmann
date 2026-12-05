@@ -1065,6 +1065,9 @@ div.add-panel-body{display:contents}
 .cook-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:10px 0 0 56px}
 .cook-actions .button{display:inline-flex;align-items:center;gap:6px;margin:0}
 .cook-more{display:block;margin:12px auto 0}
+.cook-almost{margin-top:22px;padding-top:16px;border-top:1px solid var(--line)}
+.cook-almost h3{margin:0 0 4px;font-size:14px}
+.cook-almost .cook-match-text .missing-tag{margin:0 4px}
 .cook-ai .button-dark{display:inline-flex;align-items:center;gap:8px}
 .idea-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:14px;margin-top:16px}
 .idea-card{border:1px solid var(--line);border-radius:14px;padding:14px 16px;background:var(--paper);display:flex;flex-direction:column;gap:8px;min-width:0}

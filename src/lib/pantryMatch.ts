@@ -2,7 +2,7 @@
 // Regeln (Nick): Grundausstattung (Salz, Öl, Gewürze …) zählt als vorhanden; wo die Einheiten zusammenpassen,
 // wird geprüft, ob die Menge reicht (g ≈ ml und Löffel werden wie bei der Preisschätzung umgerechnet).
 // Optionale Zutaten zählen nicht. Bald Ablaufendes (MHD bis `soon`) wird gemerkt und bevorzugt.
-import { approxAmount, baseKey, toBase } from './kitchen.ts'
+import { approxAmount, baseKey, niceAmount, toBase } from './kitchen.ts'
 
 export type MatchFood = { id: string; name: string; is_staple?: boolean | null }
 export type MatchPantry = { food_item_id: string | null; name: string; quantity: number | string | null; unit: string | null; best_before: string | null }
@@ -50,6 +50,14 @@ export function matchRecipeToPantry(ingredients: MatchIngredient[], pantry: Matc
   }
   const total = lines.length
   return { have, total, share: total ? have / total : 0, complete: total > 0 && missing.length === 0, missing, expiringUsed: [...expiring] }
+}
+
+// „Fast komplett“ (0.3.65, Nick 05.12.2026): genau eine Zutat fehlt (oder die Menge reicht nicht).
+export const isAlmost = (match: RecipeMatch) => !match.complete && match.missing.length === 1
+export function missingText(line: MissingLine): string {
+  const amount = line.quantity !== null && line.quantity > 0 ? niceAmount(line.quantity, line.unit) : ''
+  if (line.short) return line.name + ' (noch ' + (amount || 'etwas') + ')'
+  return line.name + (amount ? ' (' + amount + ')' : '')
 }
 
 // Reihenfolge: am meisten da → nutzt bald Ablaufendes → eigene Bewertung → Titel.

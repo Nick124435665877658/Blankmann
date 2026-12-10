@@ -1,4 +1,5 @@
-// Baut das Interaktionsmodell (de-DE) des Alexa-Skills „Blankmann“ (0.3.54, Vorrat erfassen/ansagen 0.3.61, Einkaufsliste 0.3.62).
+// Baut das Interaktionsmodell (de-DE) des Alexa-Skills „Blankmann“ (0.3.54, Vorrat erfassen/ansagen 0.3.61, Einkaufsliste 0.3.62,
+// 0.3.66: „ist alle/aufgebraucht“, Löschen, von der Einkaufsliste streichen, mehr Satzformen, Sätze mit „dass“).
 // Aufruf: node --experimental-strip-types scripts/build-alexa-model.ts → alexa/interaction-model-de-DE.json
 // Die Datei wird in der Alexa-Entwicklerkonsole unter „Interaktionsmodell → JSON-Editor“ eingefügt.
 import { readFileSync, writeFileSync } from 'node:fs'
@@ -23,10 +24,16 @@ const units: [string, string, string[]][] = [
 ]
 
 const subjects = ['ich habe', 'ich hab', 'wir haben']
-const verbs = ['verbraucht', 'verwendet', 'genommen', 'gebraucht', 'benutzt', 'aufgebraucht', 'gegessen', 'verkocht']
+const verbs = ['verbraucht', 'verwendet', 'genommen', 'gebraucht', 'benutzt', 'aufgebraucht', 'gegessen', 'verkocht', 'getrunken', 'aufgegessen', 'ausgetrunken', 'rausgenommen', 'weggeworfen', 'verbacken']
 const verbrauch = [
   ...subjects.flatMap(s => verbs.flatMap(v => [`${s} {menge} {lebensmittel} ${v}`, `${s} {menge} {einheit} {lebensmittel} ${v}`])),
-  ...subjects.flatMap(s => ['verbraucht', 'verwendet', 'aufgebraucht'].map(v => `${s} {lebensmittel} ${v}`)),
+  ...subjects.flatMap(s => ['verbraucht', 'verwendet', 'genommen', 'gegessen'].map(v => `${s} {lebensmittel} ${v}`)),
+  // „Alexa, sag Blankmann, dass ich drei Eier verbraucht habe“ (Verb am Ende)
+  ...['verbraucht', 'verwendet', 'genommen', 'gegessen', 'getrunken'].flatMap(v => [`ich {menge} {lebensmittel} ${v} habe`, `ich {menge} {einheit} {lebensmittel} ${v} habe`, `wir {menge} {lebensmittel} ${v} haben`, `wir {menge} {einheit} {lebensmittel} ${v} haben`]),
+  '{menge} {lebensmittel} weg', '{menge} {einheit} {lebensmittel} weg', 'nimm {menge} {lebensmittel} weg', 'nimm {menge} {einheit} {lebensmittel} weg',
+  'zieh {menge} {lebensmittel} aus dem vorrat ab', 'zieh {menge} {einheit} {lebensmittel} aus dem vorrat ab',
+  'ich nehme {menge} {lebensmittel}', 'ich nehme {menge} {einheit} {lebensmittel}',
+  'verbrauch {menge} {lebensmittel}', 'verbrauch {menge} {einheit} {lebensmittel}', '{menge} {lebensmittel} abziehen', '{menge} {einheit} {lebensmittel} abziehen',
   ...verbs.flatMap(v => [`{menge} {lebensmittel} ${v}`, `{menge} {einheit} {lebensmittel} ${v}`]),
   'zieh {menge} {lebensmittel} ab', 'zieh {menge} {einheit} {lebensmittel} ab', 'zieh {menge} {lebensmittel} vom vorrat ab', 'zieh {menge} {einheit} {lebensmittel} vom vorrat ab',
   'minus {menge} {lebensmittel}', 'minus {menge} {einheit} {lebensmittel}', '{lebensmittel} minus {menge}', '{lebensmittel} minus {menge} {einheit}',
@@ -37,6 +44,9 @@ const eins = [
   ...subjects.flatMap(s => articles.flatMap(a => ['verbraucht', 'verwendet', 'genommen', 'gebraucht', 'benutzt', 'gegessen'].map(v => `${s} ${a} {lebensmittel} ${v}`))),
   ...subjects.flatMap(s => ['eine', 'einen', 'ein'].flatMap(a => ['verbraucht', 'verwendet', 'aufgebraucht'].map(v => `${s} ${a} {einheit} {lebensmittel} ${v}`))),
   ...articles.flatMap(a => [`${a} {lebensmittel} verbraucht`, `${a} {einheit} {lebensmittel} verbraucht`]),
+  ...subjects.flatMap(s => articles.flatMap(a => ['getrunken', 'aufgegessen', 'rausgenommen', 'weggeworfen'].map(v => `${s} ${a} {lebensmittel} ${v}`))),
+  ...articles.flatMap(a => ['verbraucht', 'verwendet', 'genommen', 'gegessen'].flatMap(v => [`ich ${a} {lebensmittel} ${v} habe`, `ich ${a} {einheit} {lebensmittel} ${v} habe`])),
+  ...articles.flatMap(a => [`nimm ${a} {lebensmittel} weg`, `nimm ${a} {einheit} {lebensmittel} weg`, `zieh ${a} {lebensmittel} ab`, `zieh ${a} {einheit} {lebensmittel} ab`]),
 ]
 const bestand = [
   'wie viel {lebensmittel} habe ich noch', 'wie viele {lebensmittel} habe ich noch', 'wie viel {lebensmittel} hab ich noch', 'wie viele {lebensmittel} hab ich noch',
@@ -57,6 +67,14 @@ const hinzuSaetze = [
   'ich habe {M} gekauft', 'ich hab {M} gekauft', 'wir haben {M} gekauft', 'ich habe {M} eingekauft', 'wir haben {M} eingekauft',
   'ich habe {M} da', 'wir haben {M} da', 'ich habe {M} im vorrat', 'wir haben {M} im vorrat', 'ich habe {M} zu hause', 'ich habe {M} im {lagerort}',
   'neu im vorrat {M}', '{M} dazu', '{M} hinzufügen', '{M} in den {lagerort}', '{M} ins {lagerort}',
+  // 0.3.66: mehr Satzformen
+  'füge {M} zum vorrat hinzu', 'füg {M} zum vorrat hinzu', 'füg {M} hinzu', 'füge {M} dem vorrat hinzu', 'pack {M} in den vorrat', 'pack {M} in den {lagerort}', 'pack {M} ins {lagerort}', 'pack {M} in die {lagerort}',
+  'leg {M} in die {lagerort}', 'stell {M} in den {lagerort}', 'stell {M} ins {lagerort}', 'stell {M} in die {lagerort}', 'tu {M} in den {lagerort}', 'tu {M} ins {lagerort}',
+  'trag {M} in den vorrat ein', 'trag {M} im vorrat ein', 'nimm {M} in den vorrat auf', 'buch {M} ein', 'speicher {M}',
+  '{M} gekauft', '{M} eingekauft', '{M} in den vorrat', '{M} zum vorrat', '{M} zum vorrat hinzufügen', '{M} in den vorrat legen', '{M} eintragen', '{M} in die {lagerort}',
+  'ich hab {M} eingekauft', 'ich habe {M} mitgebracht', 'ich habe {M} neu gekauft', 'ich habe {M} bekommen', 'wir haben {M} bekommen', 'wir haben jetzt {M}', 'ich habe jetzt {M}',
+  'ich {M} gekauft habe', 'wir {M} gekauft haben', 'ich {M} eingekauft habe', 'ich {M} mitgebracht habe',
+  'plus {M}', '{M} plus',
 ]
 const hinzu = hinzuSaetze.flatMap(s => ['{menge} {lebensmittel}', '{menge} {einheit} {lebensmittel}', '{lebensmittel}'].map(m => s.replace('{M}', m)))
 const hinzuEins = hinzuSaetze.flatMap(s => articles.flatMap(a => [`${a} {lebensmittel}`, `${a} {einheit} {lebensmittel}`].map(m => s.replace('{M}', m))))
@@ -73,6 +91,31 @@ const wochen = ['in {menge} wochen', '{menge} wochen', 'noch {menge} wochen', 'h
 const ohne = ['ohne', 'ohne datum', 'kein datum', 'ohne haltbarkeit', 'weiß ich nicht', 'keine ahnung', 'überspringen', 'egal', 'unbegrenzt']
 const neu = ['neu', 'neu anlegen', 'leg es neu an', 'als neues anlegen']
 const mengeEins = ['ein {einheit}', 'eine {einheit}', 'einen {einheit}', 'nur ein {einheit}', 'nur eine {einheit}']
+// ---------------------------------------------------------------- Aufgebraucht und Löschen (0.3.66)
+// „Die Milch ist alle“ = alles verbraucht (Bestand auf null, dann Löschfrage). „Lösch die Milch“ = Eintrag löschen (mit Sicherheitsabfrage).
+const det = ['', 'die ', 'der ', 'das ', 'den ', 'unsere ', 'unser ', 'meine ', 'mein ']
+const leer = ['alle', 'leer', 'aufgebraucht', 'weg', 'aus', 'verbraucht', 'ausgegangen', 'zu ende', 'nicht mehr da', 'aufgegessen', 'ausgetrunken', 'verdorben', 'schlecht', 'abgelaufen', 'hinüber']
+const aufgebraucht = [
+  ...det.flatMap(d => leer.flatMap(w => [`${d}{lebensmittel} ist ${w}`, `${d}{lebensmittel} sind ${w}`])),
+  ...det.flatMap(d => ['alle', 'leer', 'aufgebraucht', 'weg', 'verbraucht'].map(w => `${d}{lebensmittel} ${w}`)),
+  ...['alle', 'leer', 'aufgebraucht', 'weg', 'aus', 'verbraucht', 'zu ende', 'nicht mehr da'].flatMap(w => [`dass die {lebensmittel} ${w} ist`, `dass der {lebensmittel} ${w} ist`, `dass das {lebensmittel} ${w} ist`, `dass die {lebensmittel} ${w} sind`, `dass {lebensmittel} ${w} ist`, `dass {lebensmittel} ${w} sind`]),
+  ...subjects.flatMap(s => ['keine', 'keinen', 'kein'].flatMap(k => [`${s} ${k} {lebensmittel} mehr`])),
+  'keine {lebensmittel} mehr', 'keinen {lebensmittel} mehr', 'kein {lebensmittel} mehr', 'es ist kein {lebensmittel} mehr da', 'es ist keine {lebensmittel} mehr da', 'es sind keine {lebensmittel} mehr da',
+  ...['ich habe', 'ich hab', 'wir haben'].flatMap(s => det.slice(1, 5).flatMap(d => ['aufgebraucht', 'leer gemacht', 'aufgegessen', 'ausgetrunken', 'komplett verbraucht', 'alle gemacht', 'weggeworfen'].map(v => `${s} ${d}{lebensmittel} ${v}`))),
+  ...['aufgebraucht', 'leer gemacht', 'aufgegessen', 'ausgetrunken', 'komplett verbraucht', 'weggeworfen'].flatMap(v => [`ich habe {lebensmittel} ${v}`, `wir haben {lebensmittel} ${v}`, `ich hab {lebensmittel} ${v}`]),
+  'uns ist die {lebensmittel} ausgegangen', 'uns ist der {lebensmittel} ausgegangen', 'uns sind die {lebensmittel} ausgegangen', 'mir ist die {lebensmittel} ausgegangen', 'mir ist der {lebensmittel} ausgegangen', 'mir sind die {lebensmittel} ausgegangen',
+  'alles von {lebensmittel} verbraucht', 'alle {lebensmittel} verbraucht', 'den ganzen {lebensmittel} verbraucht', 'die ganze {lebensmittel} verbraucht', 'das ganze {lebensmittel} verbraucht',
+  'setz {lebensmittel} auf null', 'setze {lebensmittel} auf null', '{lebensmittel} auf null', '{lebensmittel} auf null setzen',
+]
+const loeschVerben = ['lösch', 'lösche', 'entferne', 'entfern', 'streich', 'streiche', 'nimm', 'wirf', 'schmeiß']
+const loeschen = [
+  ...loeschVerben.flatMap(v => det.slice(0, 5).flatMap(d => [`${v} ${d}{lebensmittel} aus dem vorrat`])),
+  ...['lösch', 'lösche', 'entferne', 'entfern'].flatMap(v => det.slice(0, 5).map(d => `${v} ${d}{lebensmittel}`)),
+  ...['wirf', 'schmeiß'].flatMap(v => det.slice(0, 5).map(d => `${v} ${d}{lebensmittel} raus`)),
+  ...det.slice(0, 5).flatMap(d => [`${d}{lebensmittel} löschen`, `${d}{lebensmittel} entfernen`, `${d}{lebensmittel} aus dem vorrat löschen`, `${d}{lebensmittel} aus dem vorrat entfernen`, `${d}{lebensmittel} aus dem vorrat nehmen`, `${d}{lebensmittel} rauslöschen`]),
+  'ich möchte {lebensmittel} löschen', 'ich will {lebensmittel} löschen', 'ich möchte {lebensmittel} entfernen', 'kannst du {lebensmittel} löschen', 'bitte {lebensmittel} löschen',
+  'dass du {lebensmittel} löschen sollst', 'lösch den eintrag {lebensmittel}', 'lösche den eintrag {lebensmittel}', 'eintrag {lebensmittel} löschen',
+]
 // ---------------------------------------------------------------- Einkaufsliste (0.3.62)
 const einkaufSaetze = [
   'setz {M} auf die einkaufsliste', 'setze {M} auf die einkaufsliste', 'setz {M} auf den einkaufszettel', 'schreib {M} auf die einkaufsliste', 'schreibe {M} auf die einkaufsliste', 'schreib {M} auf den einkaufszettel',
@@ -81,6 +124,14 @@ const einkaufSaetze = [
 ]
 const einkauf = einkaufSaetze.flatMap(s => ['{menge} {lebensmittel}', '{menge} {einheit} {lebensmittel}', '{lebensmittel}'].map(m => s.replace('{M}', m)))
 const einkaufEins = einkaufSaetze.flatMap(s => articles.flatMap(a => [`${a} {lebensmittel}`, `${a} {einheit} {lebensmittel}`].map(m => s.replace('{M}', m))))
+const vonListe = ['von der einkaufsliste', 'von der liste', 'vom einkaufszettel', 'aus der einkaufsliste']
+const einkaufLoeschen = [
+  ...['lösch', 'lösche', 'streich', 'streiche', 'entferne', 'entfern', 'nimm', 'hol'].flatMap(v => det.slice(0, 5).flatMap(d => vonListe.map(l => `${v} ${d}{lebensmittel} ${l}`))),
+  ...det.slice(0, 5).flatMap(d => vonListe.flatMap(l => [`${d}{lebensmittel} ${l} löschen`, `${d}{lebensmittel} ${l} streichen`, `${d}{lebensmittel} ${l} nehmen`, `${d}{lebensmittel} ${l} entfernen`])),
+  '{lebensmittel} brauchen wir nicht mehr', '{lebensmittel} brauche ich nicht mehr', 'wir brauchen keine {lebensmittel} mehr', 'wir brauchen keinen {lebensmittel} mehr', 'wir brauchen kein {lebensmittel} mehr',
+  'ich brauche keine {lebensmittel} mehr', 'ich brauche keinen {lebensmittel} mehr', 'ich brauche kein {lebensmittel} mehr', '{lebensmittel} muss nicht mehr gekauft werden', '{lebensmittel} nicht mehr kaufen',
+  '{lebensmittel} streichen', 'streich {lebensmittel}', 'streiche {lebensmittel}', 'streich die {lebensmittel}', 'streich den {lebensmittel}', 'streich das {lebensmittel}',
+]
 const einkaufStart = ['einkaufsliste', 'einkaufszettel', 'auf die einkaufsliste', 'etwas auf die einkaufsliste', 'ich will etwas auf die einkaufsliste setzen', 'ich möchte etwas auf die einkaufsliste setzen', 'setz etwas auf die einkaufsliste', 'einkaufsliste ergänzen']
 const orte: [string, string[]][] = [
   ['Kühlschrank', ['Kühli']], ['Gefrierfach', ['Gefrierschrank', 'Tiefkühlfach', 'Tiefkühlschrank', 'Gefriertruhe', 'Truhe', 'Tiefkühler', 'Froster', 'Eisfach']],
@@ -124,6 +175,9 @@ const model = {
         { name: 'EinkaufIntent', slots: amountSlots, samples: [...new Set(einkauf)] },
         { name: 'EinkaufEinsIntent', slots: oneSlots, samples: [...new Set(einkaufEins)] },
         { name: 'EinkaufStartIntent', samples: einkaufStart },
+        { name: 'EinkaufLoeschenIntent', slots: [slot('lebensmittel', 'LEBENSMITTEL')], samples: [...new Set(einkaufLoeschen)] },
+        { name: 'AufgebrauchtIntent', slots: [slot('lebensmittel', 'LEBENSMITTEL')], samples: [...new Set(aufgebraucht)] },
+        { name: 'LoeschenIntent', slots: [slot('lebensmittel', 'LEBENSMITTEL')], samples: [...new Set(loeschen)] },
         { name: 'ErfassenIntent', samples: erfassen },
         { name: 'VorratAnsageIntent', slots: [slot('lagerort', 'LAGERORT')], samples: ansage },
         { name: 'LagerortIntent', slots: [slot('lagerort', 'LAGERORT')], samples: lagerort },

@@ -59,6 +59,13 @@ function fakeBackend(start: AlexaPantryRow[], status: 'linked' | 'pending' = 'li
       row.checked = false
       return { status, quantity: row.quantity, unit: row.unit }
     },
+    async shopItems() { calls.push('shopItems'); return list.map((r, i) => ({ ...r, id: 'liste-' + i })).filter(r => !r.checked) },
+    async shopRemove(label, ids) {
+      calls.push('shopRemove:' + label)
+      const gone = new Set(ids.map(id => Number(id.replace('liste-', ''))))
+      const keep = list.filter((_, i) => !gone.has(i))
+      list.length = 0; list.push(...keep)
+    },
     async add(label, item) {
       calls.push('add:' + label)
       const id = 'neu-' + added.push(item)
@@ -142,7 +149,7 @@ console.log('5. Abziehen')
 {
   const db = fakeBackend(pantry())
   const hello = await handleAlexa(launch(), db.backend)
-  expect(speech(hello) === 'Hallo! Was hast du verbraucht?' && hello.response.shouldEndSession === false, 'Öffnen: „Hallo! Was hast du verbraucht?“')
+  expect(speech(hello) === 'Hallo! Was möchtest du?' && hello.response.shouldEndSession === false, 'Öffnen: „Hallo! Was möchtest du?“ (0.3.66: nicht mehr nur Verbrauch)')
   const r = await handleAlexa(used('3', 'eier'), db.backend)
   expect(db.pantry.find(p => p.id === 'eier-alt') === undefined || db.pantry.find(p => p.id === 'eier-alt')!.quantity === 0, 'frühestes MHD zuerst: alte Eier 2 → 0')
   expect(db.pantry.find(p => p.id === 'eier-neu')!.quantity === 9, 'dann neue Eier 10 → 9')
@@ -167,7 +174,7 @@ console.log('5. Abziehen')
   const r3 = await handleAlexa(used('1', 'butter', { value: 'kilo', id: 'kg' }), db.backend)
   expect(db.pantry.find(p => p.id === 'butter')!.quantity === 0 && speech(r3).startsWith('Du hattest nur 550 Gramm Butter. Ich habe alles abgezogen. Sicher, dass du das Element Butter löschen willst?'), 'zu viel: alles abgezogen, dann Sicherheitsabfrage', speech(r3))
   const no = await handleAlexa(intent('AMAZON.NoIntent', {}, r3.sessionAttributes), db.backend)
-  expect(db.pantry.some(p => p.id === 'butter') && speech(no) === 'Okay, Butter bleibt mit null im Vorrat. Noch was?', 'Nein → bleibt mit 0 im Vorrat', speech(no))
+  expect(db.pantry.some(p => p.id === 'butter') && speech(no) === 'Okay, Butter bleibt mit null im Vorrat. Soll ich Butter auf die Einkaufsliste setzen?', 'Nein → bleibt mit 0 im Vorrat, dann Angebot Einkaufsliste', speech(no))
   const again = await handleAlexa(used('100', 'butter', { value: 'gramm', id: 'g' }), db.backend)
   expect(speech(again).startsWith('Butter ist laut Vorrat schon leer.'), 'bei 0 nochmal abziehen → nichts mehr da', speech(again))
   const done = await handleAlexa(intent('AMAZON.NoIntent'), db.backend)
@@ -464,12 +471,89 @@ console.log('14b. Einkaufsliste (0.3.62)')
   expect(c.startsWith('Mehl habe ich nicht gespeichert. Okay, Brot auf die Einkaufsliste') && db.added.length === 0, 'mitten im Eintragen: Eintragung abgebrochen, Brot auf die Liste', c)
 }
 
+console.log('14c. Aufgebraucht, Löschen, von der Einkaufsliste streichen (0.3.66)')
+{
+  const db = fakeBackend(pantry())
+  let attributes: Record<string, unknown> = {}
+  const say = async (name: string, slots: Record<string, ReturnType<typeof slot>> = {}) => { const r = await handleAlexa(intent(name, slots, attributes), db.backend); attributes = r.sessionAttributes ?? {}; return speech(r) }
+  const food = (value: string) => ({ lebensmittel: slot('lebensmittel', value) })
+  let c = await say('AufgebrauchtIntent', food('milch'))
+  expect(c === 'Okay, Milch ist aufgebraucht. Sicher, dass du das Element Milch löschen willst?' && db.pantry.find(p => p.id === 'milch')!.quantity === 0, '„Milch ist alle“ → auf null, Löschfrage', [c, db.pantry.find(p => p.id === 'milch')])
+  c = await say('AMAZON.YesIntent')
+  expect(c === 'Erledigt, Milch aus dem Vorrat gelöscht. Soll ich Milch auf die Einkaufsliste setzen?' && !db.pantry.some(p => p.id === 'milch'), 'Ja → gelöscht, Angebot Einkaufsliste', c)
+  c = await say('AMAZON.YesIntent')
+  expect(c === 'Okay, Milch auf die Einkaufsliste gesetzt. Noch was?' && db.list.length === 1 && db.list[0].name === 'Milch', 'Ja → Milch auf der Einkaufsliste', [c, db.list])
+  c = await say('AufgebrauchtIntent', food('eier'))
+  expect(c.startsWith('Okay, Eier ist aufgebraucht.') && db.pantry.filter(p => p.food_name === 'Eier').every(p => p.quantity === 0), 'beide Eier-Einträge (Bio und normal) auf null', [c, db.pantry.filter(p => p.food_name === 'Eier')])
+  c = await say('AMAZON.NoIntent')
+  expect(c === 'Okay, Eier bleibt mit null im Vorrat. Soll ich Eier auf die Einkaufsliste setzen?' && db.pantry.filter(p => p.food_name === 'Eier').length === 2, 'Nein → bleibt, Angebot Einkaufsliste', c)
+  c = await say('AMAZON.NoIntent')
+  expect(c === 'Okay. Noch was?' && db.list.length === 1, 'Nein → nicht auf die Liste, Gespräch geht weiter', c)
+  c = await say('AufgebrauchtIntent', food('paprika'))
+  expect(c === 'Meinst du Paprika rot oder Paprika gelb?', 'Paprika ist alle → Rückfrage', c)
+  c = await say('LebensmittelIntent', food('gelb'))
+  expect(c.startsWith('Okay, Paprika gelb ist aufgebraucht.') && db.pantry.find(p => p.id === 'paprika-gelb')!.quantity === 0 && db.pantry.find(p => p.id === 'paprika-rot')!.quantity === 2, 'gelb gewählt → nur gelbe auf null', c)
+  c = await say('AMAZON.YesIntent')
+  attributes = {}
+  c = await say('AufgebrauchtIntent', food('kartoffeln'))
+  expect(c.startsWith('Okay, Kartoffeln ist aufgebraucht. Sicher') && !db.calls.includes('apply:Kartoffeln aufgebraucht'), 'ohne Menge eingetragen → gleich Löschfrage', [c, db.calls.slice(-3)])
+  attributes = {}
+  c = await say('AufgebrauchtIntent', food('banane'))
+  expect(c === 'Banane ist ohnehin nicht im Vorrat. Soll ich Banane auf die Einkaufsliste setzen?', 'nicht im Vorrat → Angebot Einkaufsliste', c)
+  attributes = {}
+  c = await say('AufgebrauchtIntent', food('milch'))
+  expect(c === 'Milch ist ohnehin nicht im Vorrat. Milch steht schon auf der Einkaufsliste. Noch was?' && db.pantry.find(p => p.id === 'kokosmilch')!.quantity === 400, 'steht schon auf der Liste → keine Frage; Kokosmilch bleibt unberührt', c)
+
+  attributes = {}
+  c = await say('LoeschenIntent', food('zitrone'))
+  expect(c === 'Sicher, dass du das Element Zitrone löschen willst?' && db.pantry.some(p => p.id === 'zitrone'), '„Lösch die Zitrone“ → Sicherheitsabfrage, noch nichts gelöscht', c)
+  c = await say('AMAZON.YesIntent')
+  expect(c === 'Erledigt, Zitrone aus dem Vorrat gelöscht. Noch was?' && !db.pantry.some(p => p.id === 'zitrone'), 'Ja → gelöscht, ohne Einkaufslisten-Frage', c)
+  c = await say('RueckgaengigIntent')
+  expect(db.pantry.some(p => p.id === 'zitrone') && c === 'Rückgängig gemacht: Zitrone gelöscht. Noch was?', 'Rückgängig holt die Zitrone zurück', c)
+  attributes = {}
+  c = await say('LoeschenIntent', food('kokosmilch'))
+  c = await say('AMAZON.NoIntent')
+  expect(c === 'Okay, Kokosmilch bleibt im Vorrat. Noch was?' && db.pantry.find(p => p.id === 'kokosmilch')!.quantity === 400, 'Nein beim Löschen → Kokosmilch unverändert', c)
+  attributes = {}
+  c = await say('LoeschenIntent', food('banane'))
+  expect(c === 'Banane habe ich im Vorrat nicht gefunden. Noch was?', 'Löschen, nicht im Vorrat', c)
+
+  attributes = {}
+  await say('EinkaufIntent', food('brot'))
+  c = await say('EinkaufLoeschenIntent', food('milch'))
+  expect(c === 'Okay, Milch von der Einkaufsliste gestrichen. Noch was?' && !db.list.some(r => r.name === 'Milch') && db.list.some(r => r.name === 'Brot'), '„Streich Milch von der Einkaufsliste“', [c, db.list])
+  c = await say('EinkaufLoeschenIntent', food('käse'))
+  expect(c === 'Käse steht nicht auf der Einkaufsliste. Noch was?', 'nicht auf der Liste', c)
+  c = await say('LoeschenIntent', food('brot'))
+  expect(c === 'Okay, Brot von der Einkaufsliste gestrichen. Noch was?' && db.list.length === 0, 'im Einkaufslisten-Modus meint „lösch Brot“ die Liste', [c, db.list])
+
+  // Alexa schreibt den ganzen Satz ins Lebensmittel-Feld
+  attributes = {}
+  c = await say('LebensmittelIntent', food('die butter ist alle'))
+  expect(c.startsWith('Okay, Butter ist aufgebraucht.'), '„die butter ist alle“ im Lebensmittel-Feld', c)
+  attributes = {}
+  c = await say('LebensmittelIntent', food('lösch die champignons'))
+  expect(c === 'Sicher, dass du das Element Champignons löschen willst?', '„lösch die champignons“ im Lebensmittel-Feld', c)
+  attributes = {}
+  c = await say('VerbrauchIntent', food('keine sahne mehr'))
+  expect(c === 'Sahne ist ohnehin nicht im Vorrat. Soll ich Sahne auf die Einkaufsliste setzen?', '„keine sahne mehr“ im Lebensmittel-Feld', c)
+  const { spokenCommand } = await import('../src/lib/alexaSkill.ts')
+  const cmd = (v: string) => JSON.stringify(spokenCommand(v))
+  expect(cmd('dass die milch alle ist') === '{"kind":"empty","food":"milch"}', '„dass die milch alle ist“', cmd('dass die milch alle ist'))
+  expect(cmd('die eier sind leer') === '{"kind":"empty","food":"eier"}', '„die eier sind leer“')
+  expect(cmd('wir haben keine eier mehr') === '{"kind":"empty","food":"eier"}', '„wir haben keine eier mehr“')
+  expect(cmd('streich die milch von der einkaufsliste') === '{"kind":"unshop","food":"milch"}', '„streich die milch von der einkaufsliste“')
+  expect(cmd('milch aus dem vorrat löschen') === '{"kind":"delete","food":"milch"}', '„milch aus dem vorrat löschen“', cmd('milch aus dem vorrat löschen'))
+  expect(cmd('milch') === 'null' && cmd('alles klar') === 'null' && cmd('drei eier') === 'null', 'normale Namen bleiben Namen')
+}
+
 console.log('15. Sprachmodell passt zum Code')
 {
   const { readFileSync } = await import('node:fs')
   const model = JSON.parse(readFileSync(new URL('../alexa/interaction-model-de-DE.json', import.meta.url), 'utf8')).interactionModel.languageModel
   const code = readFileSync(new URL('../src/lib/alexaSkill.ts', import.meta.url), 'utf8') + readFileSync(new URL('../src/lib/alexaAdd.ts', import.meta.url), 'utf8')
-  expect(model.intents.some((i: { name: string }) => i.name === 'EinkaufIntent') && model.types.every((t: { name: string; values: { id?: string }[] }) => t.name === 'EINHEIT' || t.values.every(v => v.id === undefined)), 'Einkaufs-Intent im Modell, keine IDs außer bei Einheiten')
+  expect(['EinkaufIntent', 'AufgebrauchtIntent', 'LoeschenIntent', 'EinkaufLoeschenIntent'].every(n => model.intents.some((i: { name: string }) => i.name === n)) && model.types.every((t: { name: string; values: { id?: string }[] }) => t.name === 'EINHEIT' || t.values.every(v => v.id === undefined)), 'Einkaufs-Intent im Modell, keine IDs außer bei Einheiten')
   // KategorieIntent und DatumIntent sind reine Antworten: der Code liest ihre Slots.
   const missing = (model.intents as { name: string }[]).map(i => i.name).filter(n => !n.startsWith('AMAZON.') && !['KategorieIntent', 'DatumIntent'].includes(n) && !code.includes("'" + n + "'"))
   expect(missing.length === 0, 'jeder eigene Intent wird behandelt', missing)

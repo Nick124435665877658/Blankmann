@@ -4,10 +4,12 @@
 // wie in der App („Sicher, dass du das Element … löschen willst?“); „Wie viele … hab ich noch?“; „Rückgängig“; „Noch was?“.
 // 0.3.61 (Nick 26.11.2026): Vorrat erfassen („ich habe sechs Eier gekauft“, mit Rückfragen) und ansagen → alexaAdd.ts.
 // 0.3.62: „setz Milch auf die Einkaufsliste“ → alexaShop.ts.
+// 0.3.66 (Nick 10.12.2026): „Die Milch ist alle“ (auf null, Löschfrage, dann „Soll Milch auf die Einkaufsliste?“), „Lösch die Milch“,
+// „Streich Milch von der Einkaufsliste“; Sätze, die Alexa ganz ins Lebensmittel-Feld schreibt („milch ist alle“), werden erkannt.
 // Ohne Browser/Datenbank testbar: die Datenbank kommt als `AlexaBackend` herein (scripts/check-alexa.ts).
 import { fromBase, sameKind, splitOrganic, toBase } from './kitchen.ts'
 import { addDays, beginAdd, continueAdd, listStock, parsePlace, type AddContext, type AddPending, type AlexaFood, type AlexaNewItem, type Answer, type ListPending } from './alexaAdd.ts'
-import { askShop, shopAdd, type AlexaShopItem, type AlexaShopResult } from './alexaShop.ts'
+import { askShop, shopAdd, type AlexaShopEntry, type AlexaShopItem, type AlexaShopResult } from './alexaShop.ts'
 import { fold, keys, more, num, plain, readFood, round, sameName, slotValues, speakAmount, splitFoodPhrase, spokenAmount, spokenUnit, stem, total, unitLabel, SORRY, sorry } from './alexaText.ts'
 export { speakAmount, splitFoodPhrase, SORRY, sorry }
 
@@ -21,6 +23,8 @@ export type AlexaBackend = {
   foods(): Promise<AlexaFood[]>
   add(label: string, item: AlexaNewItem): Promise<void>
   shop(label: string, item: AlexaShopItem): Promise<AlexaShopResult>
+  shopItems(): Promise<AlexaShopEntry[]>
+  shopRemove(label: string, ids: string[]): Promise<void>
 }
 
 export type Slot = { name?: string; value?: string; resolutions?: { resolutionsPerAuthority?: { status?: { code?: string }; values?: { value?: { name?: string; id?: string } }[] }[] } }
@@ -75,15 +79,20 @@ function scoreName(name: string | null, query: string): number {
   }
   return best
 }
+// „Paprika“ passt zu „Paprika rot“ (ganzes Wort), aber nicht zu „Kokosmilch“ oder „Milchreis“.
+const wholeWord = (name: string | null, query: string) => Boolean(name) && keys(query).some(q => q.length >= 3 && keys(name!).some(n => (' ' + n + ' ').includes(' ' + q + ' ')))
 export const displayName = (row: AlexaPantryRow) => (row.food_name || splitOrganic(row.name).base || row.name).trim()
 const identity = (row: AlexaPantryRow) => row.food_item_id ?? 'name:' + stem(row.name)
 
 export type FoodMatch = { status: 'none' } | { status: 'one'; name: string; rows: AlexaPantryRow[] } | { status: 'many'; names: string[] }
-export function matchPantry(spoken: string[], pantry: AlexaPantryRow[]): FoodMatch {
+// strict (0.3.66, für „ist alle“/Löschen): nur gleicher Name – „Milch ist alle“ darf nie die Kokosmilch leeren.
+export function matchPantry(spoken: string[], pantry: AlexaPantryRow[], strict = false): FoodMatch {
   const queries = [...new Set(spoken.map(s => s.trim()).filter(Boolean))]
   let best: Candidate[] = []
   for (const row of pantry) {
-    const scores = queries.flatMap(q => [scoreName(row.food_name, q), scoreName(row.name, q)]).filter(s => s >= 0)
+    const scores = strict
+      ? queries.flatMap(q => [row.food_name, row.name].map(n => scoreName(n, q) === 0 ? 0 : wholeWord(n, q) ? 2 : -1)).filter(s => s >= 0)
+      : queries.flatMap(q => [scoreName(row.food_name, q), scoreName(row.name, q)]).filter(s => s >= 0)
     if (!scores.length) continue
     const score = Math.min(...scores)
     if (!best.length || score < best[0].score) best = [{ row, score }]
@@ -134,7 +143,7 @@ export function planDeduction(name: string, rows: AlexaPantryRow[], amount: numb
   return { status: 'ok', name, updates, taken: round(fromBase(takenBase, unit)), unit, left: round(fromBase(leftBase, leftUnit)), leftUnit, short: open > 1e-9, emptied }
 }
 
-const HELP = 'Sag zum Beispiel: ich habe drei Eier verbraucht. Oder: ich habe sechs Eier gekauft. Oder: Vorrat erfassen. Oder: was ist im Kühlschrank. Oder: wie viele Eier habe ich noch. Oder: setz Milch auf die Einkaufsliste. Oder: rückgängig.'
+const HELP = 'Sag zum Beispiel: ich habe drei Eier verbraucht. Oder: die Milch ist alle. Oder: ich habe sechs Eier gekauft. Oder: lösch die Milch. Oder: was ist im Kühlschrank. Oder: wie viele Eier habe ich noch. Oder: setz Milch auf die Einkaufsliste. Oder: streich Milch von der Einkaufsliste. Oder: rückgängig.'
 
 function pairing(code: string): AlexaResponse {
   const digits = '<say-as interpret-as="digits">' + code + '</say-as>'
@@ -151,30 +160,94 @@ function pairing(code: string): AlexaResponse {
 
 type Pending =
   | { ask: 'amount'; food: string[] }
-  | { ask: 'which'; amount: number | null; unit: string | null; names: string[] }
-  | { ask: 'delete'; ids: string[]; name: string }
+  | { ask: 'which'; amount: number | null; unit: string | null; names: string[]; then?: 'empty' | 'delete' }
+  | { ask: 'delete'; ids: string[]; name: string; shop?: boolean; asked?: boolean }   // asked: ausdrücklich „lösch …“ (Nein lässt es unverändert)   // shop: danach „Soll … auf die Einkaufsliste?“
   | { ask: 'offer'; names: string[] }   // „nicht gefunden – soll ich es eintragen?“
+  | { ask: 'shopoffer'; name: string }   // „Soll ich … auf die Einkaufsliste setzen?“
   | AddPending
   | ListPending
 
 const offer = (text: string, names: string[]) => plain(text + ' Soll ich es eintragen?', { reprompt: 'Soll ich es in den Vorrat eintragen? Sag ja oder nein.', attributes: { pending: { ask: 'offer', names } satisfies Pending } })
 
+const orList = (names: string[]) => names.length === 2 ? names.join(' oder ') : names.slice(0, -1).join(', ') + ' oder ' + names[names.length - 1]
+const askWhich = (names: string[], amount: number | null, unit: string | null, then?: 'empty' | 'delete') =>
+  plain('Meinst du ' + orList(names) + '?', { reprompt: 'Welches meinst du: ' + orList(names) + '?', attributes: { pending: { ask: 'which', amount, unit, names, ...(then ? { then } : {}) } satisfies Pending } })
+const deleteQuestion = (name: string) => 'Sicher, dass du das Element ' + name + ' löschen willst?'
+const askDelete = (text: string, ids: string[], name: string, shop: boolean, asked = false) =>
+  plain((text ? text + ' ' : '') + deleteQuestion(name), { reprompt: deleteQuestion(name) + ' Sag ja oder nein.', attributes: { pending: { ask: 'delete', ids, name, ...(shop ? { shop } : {}), ...(asked ? { asked } : {}) } satisfies Pending } })
+
+// Nach „aufgebraucht“/leer: anbieten, es auf die Einkaufsliste zu setzen – außer es steht schon drauf.
+async function offerShop(backend: AlexaBackend, name: string, intro: string): Promise<AlexaResponse> {
+  const open = await backend.shopItems()
+  if (matchPantry([name], open.map(shopRow)).status !== 'none') return more(intro + ' ' + name + ' steht schon auf der Einkaufsliste.')
+  const question = 'Soll ich ' + name + ' auf die Einkaufsliste setzen?'
+  return plain(intro + ' ' + question, { reprompt: question + ' Sag ja oder nein.', attributes: { pending: { ask: 'shopoffer', name } satisfies Pending } })
+}
+export const shopRow = (item: AlexaShopEntry): AlexaPantryRow => ({ id: item.id, name: item.name, quantity: item.quantity, unit: item.unit, best_before: null, food_item_id: null, food_name: null })
+
+// „Die Milch ist alle“: alle Einträge auf null, dann Löschfrage (wie in der App), danach Angebot Einkaufsliste.
+async function useUp(backend: AlexaBackend, pantry: AlexaPantryRow[], food: string[]): Promise<AlexaResponse> {
+  if (!food.length) return plain('Was ist aufgebraucht?', { reprompt: 'Sag zum Beispiel: die Milch ist alle.' })
+  const match = matchPantry(food, pantry, true)
+  const said = titleWord(food[food.length - 1])
+  if (match.status === 'none') return offerShop(backend, said, said + ' ist ohnehin nicht im Vorrat.')
+  if (match.status === 'many') return askWhich(match.names, null, null, 'empty')
+  const updates = match.rows.filter(r => (num(r.quantity) ?? 0) > 0).map(r => ({ id: r.id, quantity: 0 }))
+  if (updates.length) await backend.apply(match.name + ' aufgebraucht', updates)
+  return askDelete('Okay, ' + match.name + ' ist aufgebraucht.', match.rows.map(r => r.id), match.name, true)
+}
+
+// „Lösch die Milch“: alle Einträge dieses Lebensmittels löschen, nach Sicherheitsabfrage.
+function removeAsk(pantry: AlexaPantryRow[], food: string[]): AlexaResponse {
+  if (!food.length) return plain('Was soll ich löschen?', { reprompt: 'Sag zum Beispiel: lösch die Milch.' })
+  const match = matchPantry(food, pantry, true)
+  if (match.status === 'none') return more(titleWord(food[food.length - 1]) + ' habe ich im Vorrat nicht gefunden.')
+  if (match.status === 'many') return askWhich(match.names, null, null, 'delete')
+  return askDelete('', match.rows.map(r => r.id), match.name, false, true)
+}
+const titleWord = (value: string) => value ? value.charAt(0).toLocaleUpperCase('de-DE') + value.slice(1) : 'Das'
+
+// Alexa schreibt manchmal den ganzen Satz ins Lebensmittel-Feld („milch ist alle“, „lösch die milch“). Dann selbst erkennen.
+const EMPTY_WORDS = 'alle|leer|aufgebraucht|weg|aus|verbraucht|ausgegangen|zu ende|nicht mehr da|aufgegessen|ausgetrunken|verdorben|schlecht|abgelaufen'
+export function spokenCommand(value: string): { kind: 'empty' | 'delete' | 'unshop'; food: string } | null {
+  const v = value.toLocaleLowerCase('de-DE').replace(/[.,!?]/g, ' ').replace(/\s+/g, ' ').trim()
+  const article = '(?:die |der |das |den |unsere |unser |meine |mein )?'
+  let m = v.match(new RegExp('^(?:dass )?' + article + '(.+?) (?:ist|sind) (?:' + EMPTY_WORDS + ')(?: ist| sind)?$'))
+  if (m) return { kind: 'empty', food: m[1] }
+  m = v.match(new RegExp('^(?:dass )?' + article + '(.+?) (?:' + EMPTY_WORDS + ') (?:ist|sind)$'))
+  if (m) return { kind: 'empty', food: m[1] }
+  m = v.match(new RegExp('^(?:ich habe |ich hab |wir haben |es ist |es sind )?(?:keine|keinen|kein) (.+?) mehr(?: da)?$'))
+  if (m) return { kind: 'empty', food: m[1] }
+  m = v.match(new RegExp('^(?:lösch|lösche|streich|streiche|entfern|entferne|nimm) ' + article + '(.+?) (?:von der einkaufsliste|von der liste|vom einkaufszettel|aus der einkaufsliste)$'))
+  if (m) return { kind: 'unshop', food: m[1] }
+  m = v.match(new RegExp('^(?:lösch|lösche|entfern|entferne) ' + article + '(.+?)(?: aus dem vorrat)?$')) ?? v.match(new RegExp('^' + article + '(.+?) (?:aus dem vorrat )?(?:löschen|entfernen)$'))
+  if (m) return { kind: 'delete', food: m[1] }
+  return null
+}
+
+// „Streich Milch von der Einkaufsliste“: offene Einträge der aktuellen Liste löschen (Rückgängig legt sie wieder an).
+async function shopRemove(names: string[], backend: AlexaBackend): Promise<AlexaResponse> {
+  if (!names.length) return plain('Was soll von der Einkaufsliste runter?', { reprompt: 'Sag zum Beispiel: streich Milch von der Einkaufsliste.' })
+  const open = (await backend.shopItems()).map(shopRow)
+  const match = matchPantry(names, open)
+  if (match.status === 'none') return more(titleWord(names[names.length - 1]) + ' steht nicht auf der Einkaufsliste.')
+  if (match.status === 'many') return more('Auf der Einkaufsliste stehen ' + match.names.join(' und ') + '. Sag bitte genauer, welches weg soll.')
+  await backend.shopRemove(match.name + ' von der Einkaufsliste gestrichen', match.rows.map(r => r.id))
+  return more('Okay, ' + match.name + ' von der Einkaufsliste gestrichen.')
+}
+
 async function deduct(backend: AlexaBackend, pantry: AlexaPantryRow[], food: string[], amount: number | null, unit: string | null): Promise<AlexaResponse> {
   const match = matchPantry(food, pantry)
   const said = food[food.length - 1] ?? 'Das'
   if (match.status === 'none') return offer(said + ' habe ich im Vorrat nicht gefunden.', food)
-  if (match.status === 'many') {
-    const list = match.names.length === 2 ? match.names.join(' oder ') : match.names.slice(0, -1).join(', ') + ' oder ' + match.names[match.names.length - 1]
-    return plain('Meinst du ' + list + '?', { reprompt: 'Welches meinst du: ' + list + '?', attributes: { pending: { ask: 'which', amount, unit, names: match.names } satisfies Pending } })
-  }
+  if (match.status === 'many') return askWhich(match.names, amount, unit)
   if (amount === null) return plain('Wie viel ' + match.name + ' hast du verbraucht?', { reprompt: 'Sag zum Beispiel: zwei. Oder: zweihundert Gramm.', attributes: { pending: { ask: 'amount', food: [match.name] } satisfies Pending } })
   const plan = planDeduction(match.name, match.rows, amount, unit)
   if (plan.status === 'no_amount') return more('Bei ' + match.name + ' ist keine Menge eingetragen. Trag sie in der App ein, dann kann ich abziehen.')
   if (plan.status === 'unit') return more(match.name + ' ist in ' + unitLabel(plan.pantryUnit) + ' eingetragen, nicht in ' + unitLabel(plan.spokenUnit) + '. Sag die Menge bitte in ' + unitLabel(plan.pantryUnit) + '.')
   if (plan.taken <= 1e-9) {
-    const question = 'Sicher, dass du das Element ' + match.name + ' löschen willst?'
     if (!plan.emptied.length) return more(match.name + ' ist laut Vorrat schon leer.')
-    return plain(match.name + ' ist laut Vorrat schon leer. ' + question, { reprompt: question + ' Sag ja oder nein.', attributes: { pending: { ask: 'delete', ids: plan.emptied, name: match.name } satisfies Pending } })
+    return askDelete(match.name + ' ist laut Vorrat schon leer.', plan.emptied, match.name, true)
   }
   const label = match.name + ' minus ' + speakAmount(plan.taken, plan.unit)
   if (plan.updates.length) await backend.apply(label, plan.updates)
@@ -183,8 +256,7 @@ async function deduct(backend: AlexaBackend, pantry: AlexaPantryRow[], food: str
     : 'Okay, ' + label + '.'
   if (plan.emptied.length) {
     const why = plan.left <= 1e-6 ? (plan.short ? '' : ' Damit ist alles aufgebraucht.') : ' Noch ' + speakAmount(plan.left, plan.leftUnit) + ' da, ein Eintrag ist jetzt leer.'
-    const question = 'Sicher, dass du das Element ' + match.name + ' löschen willst?'
-    return plain(intro + why + ' ' + question, { reprompt: question + ' Sag ja oder nein.', attributes: { pending: { ask: 'delete', ids: plan.emptied, name: match.name } satisfies Pending } })
+    return askDelete(intro + why, plan.emptied, match.name, plan.left <= 1e-6)
   }
   return more(intro + ' Noch ' + speakAmount(plan.left, plan.leftUnit) + ' da.')
 }
@@ -217,7 +289,7 @@ export async function handleAlexa(body: AlexaRequest, backend: AlexaBackend): Pr
 
 const today = (timestamp: string | undefined) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Berlin', year: 'numeric', month: '2-digit', day: '2-digit' }).format(timestamp ? new Date(timestamp) : new Date())
 // Neue Befehle brechen eine angefangene Eintragung ab (mit Hinweis), alles andere ist eine Antwort auf die Rückfrage.
-const commands = ['VerbrauchIntent', 'EinsIntent', 'BestandIntent', 'RueckgaengigIntent', 'HinzufuegenIntent', 'HinzufuegenEinsIntent', 'ErfassenIntent', 'VorratAnsageIntent', 'EinkaufIntent', 'EinkaufEinsIntent', 'EinkaufStartIntent']
+const commands = ['VerbrauchIntent', 'EinsIntent', 'BestandIntent', 'RueckgaengigIntent', 'HinzufuegenIntent', 'HinzufuegenEinsIntent', 'ErfassenIntent', 'VorratAnsageIntent', 'EinkaufIntent', 'EinkaufEinsIntent', 'EinkaufStartIntent', 'AufgebrauchtIntent', 'LoeschenIntent', 'EinkaufLoeschenIntent']
 
 function readAnswer(intent: string, slots: Record<string, Slot>): Answer {
   const food = readFood(slots.lebensmittel)
@@ -242,7 +314,7 @@ async function route(body: AlexaRequest, backend: AlexaBackend, state: { mode: M
   const slots = body.request?.intent?.slots ?? {}
   let pending = (body.session?.attributes?.pending ?? null) as Pending | null
   const unsaved = pending?.ask === 'add' ? pending.draft.name + ' habe ich nicht gespeichert.' : ''
-  if (intent === 'AMAZON.StopIntent' || (intent === 'AMAZON.CancelIntent' && !unsaved) || (intent === 'AMAZON.NoIntent' && !['delete', 'add', 'offer'].includes(pending?.ask ?? ''))) {
+  if (intent === 'AMAZON.StopIntent' || (intent === 'AMAZON.CancelIntent' && !unsaved) || (intent === 'AMAZON.NoIntent' && !['delete', 'add', 'offer', 'shopoffer'].includes(pending?.ask ?? ''))) {
     return plain('Alles klar. ' + (unsaved ? unsaved + ' ' : '') + 'Guten Appetit!', { end: true })
   }
   if (intent === 'AMAZON.CancelIntent') return more('Okay, ' + unsaved)
@@ -255,7 +327,7 @@ async function route(body: AlexaRequest, backend: AlexaBackend, state: { mode: M
   const pantry = context.pantry
   const adding: AddContext = { backend, pantry, today: today(body.request?.timestamp) }
 
-  if (type === 'LaunchRequest') return plain('Hallo! Was hast du verbraucht?', { reprompt: 'Sag zum Beispiel: drei Eier verbraucht. Oder: Vorrat erfassen.' })
+  if (type === 'LaunchRequest') return plain('Hallo! Was möchtest du?', { reprompt: 'Sag zum Beispiel: drei Eier verbraucht. Oder: die Milch ist alle. Oder: sechs Eier gekauft. Oder: lösch die Milch.' })
 
   if (pending?.ask === 'add') {
     // „pack es in den Keller“ ist eine Antwort, keine neue Eintragung.
@@ -282,8 +354,22 @@ async function route(body: AlexaRequest, backend: AlexaBackend, state: { mode: M
   const bare = (names: string[], quantity: number | null, unit: string | null) => state.mode === 'add' ? add(names, quantity, unit) : state.mode === 'shop' ? shop(names, quantity, unit) : take(names, quantity, unit)
   const amount = spokenAmount(slots.menge) ?? (food.one ? 1 : null)
   const unit = spokenUnit(slots.einheit) ?? food.unit
+  const removeShop = async (names: string[]) => { state.mode = 'shop'; return shopRemove(names, backend) }
+
+  // Ganzer Satz im Lebensmittel-Feld („milch ist alle“) → selbst erkennen, sofern keine Menge gesagt wurde.
+  const command = amount === null && !pending ? spokenCommand(slotValues(slots.lebensmittel).value) : null
+  if (command && ['LebensmittelIntent', 'AngabeIntent', 'VerbrauchIntent', 'HinzufuegenIntent', 'BestandIntent', 'EinkaufIntent', 'AMAZON.FallbackIntent'].includes(intent)) {
+    const names = readFood({ value: command.food }).names
+    if (command.kind === 'empty') { state.mode = 'use'; return useUp(backend, pantry, names) }
+    if (command.kind === 'unshop') return removeShop(names)
+    return state.mode === 'shop' ? removeShop(names) : removeAsk(pantry, names)
+  }
 
   switch (intent) {
+    case 'AufgebrauchtIntent': state.mode = 'use'; return useUp(backend, pantry, food.names)
+    // Während man die Einkaufsliste bearbeitet, meint „lösch die Milch“ die Liste.
+    case 'LoeschenIntent': return state.mode === 'shop' ? removeShop(food.names) : removeAsk(pantry, food.names)
+    case 'EinkaufLoeschenIntent': return removeShop(food.names)
     case 'VerbrauchIntent': return take(food.names, amount, unit)
     case 'EinsIntent': return take(food.names, 1, unit)
     // Ohne Verb („sechs Eier“): je nachdem, was zuletzt dran war.
@@ -318,6 +404,8 @@ async function route(body: AlexaRequest, backend: AlexaBackend, state: { mode: M
       if (pending?.ask === 'which') {
         const chosen = pending.names.find(n => food.names.some(f => sameName(f, n))) ?? pending.names.find(n => food.names.some(f => stem(f).length >= 3 && (stem(n).includes(stem(f)) || stem(f).includes(stem(n)))))
         if (!chosen) return plain('Das habe ich nicht verstanden. Meinst du ' + pending.names.join(' oder ') + '?', { reprompt: 'Welches meinst du?', attributes: { pending } })
+        if (pending.then === 'empty') return useUp(backend, pantry, [chosen])
+        if (pending.then === 'delete') return removeAsk(pantry, [chosen])
         return take([chosen], pending.amount, pending.unit)
       }
       if (pending?.ask === 'list') {
@@ -332,12 +420,16 @@ async function route(body: AlexaRequest, backend: AlexaBackend, state: { mode: M
     case 'AMAZON.YesIntent':
       if (pending?.ask === 'delete') {
         await backend.remove(pending.name + ' gelöscht', pending.ids)
-        return more('Erledigt, ' + pending.name + ' aus dem Vorrat gelöscht.')
+        const done = 'Erledigt, ' + pending.name + ' aus dem Vorrat gelöscht.'
+        return pending.shop ? offerShop(backend, pending.name, done) : more(done)
       }
       if (pending?.ask === 'offer') return add(pending.names, null, null)
+      if (pending?.ask === 'shopoffer') return shop([pending.name], null, null)
       return plain('Was möchtest du?', { reprompt: 'Sag zum Beispiel: drei Eier verbraucht.' })
     case 'AMAZON.NoIntent':
-      if (pending?.ask === 'offer') return more('Okay.')
+      if (pending?.ask === 'offer' || pending?.ask === 'shopoffer') return more('Okay.')
+      if (pending?.ask === 'delete' && pending.asked) return more('Okay, ' + pending.name + ' bleibt im Vorrat.')
+      if (pending?.ask === 'delete' && pending.shop) return offerShop(backend, pending.name, 'Okay, ' + pending.name + ' bleibt mit null im Vorrat.')
       return more('Okay, ' + (pending as { name: string }).name + ' bleibt mit null im Vorrat.')
     case 'RueckgaengigIntent': {
       const result = await backend.undo()
@@ -350,6 +442,7 @@ async function route(body: AlexaRequest, backend: AlexaBackend, state: { mode: M
       if (pending?.ask === 'which') return plain('Das habe ich nicht verstanden. Meinst du ' + pending.names.join(' oder ') + '?', { reprompt: 'Welches meinst du?', attributes: { pending } })
       if (pending?.ask === 'amount') return plain('Das habe ich nicht verstanden. Wie viel hast du verbraucht?', { reprompt: 'Sag zum Beispiel: zwei.', attributes: { pending } })
       if (pending?.ask === 'offer') return plain('Das habe ich nicht verstanden. Soll ich es eintragen?', { reprompt: 'Sag ja oder nein.', attributes: { pending } })
+      if (pending?.ask === 'shopoffer') return plain('Das habe ich nicht verstanden. Soll ich ' + pending.name + ' auf die Einkaufsliste setzen?', { reprompt: 'Sag ja oder nein.', attributes: { pending } })
       return plain('Das habe ich nicht verstanden. ' + HELP, { reprompt: 'Was möchtest du?', attributes: pending ? { pending } : {} })
   }
 }

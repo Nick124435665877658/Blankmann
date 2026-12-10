@@ -8,6 +8,7 @@ import { fold, more, plain, speakAmount } from './alexaText.ts'
 import type { AlexaBackend, AlexaResponse } from './alexaSkill.ts'
 
 export type AlexaShopItem = { name: string; quantity: number | null; unit: string | null; aisle: string }
+export type AlexaShopEntry = { id: string; name: string; quantity: number | string | null; unit: string | null }
 export type AlexaShopResult = { status: 'added' | 'merged' | 'exists'; quantity: number | string | null; unit: string | null }
 
 // Haushaltsartikel, die sonst falsch einsortiert würden („Zahnpasta“ → Nudeln).

@@ -431,3 +431,65 @@ Taschentücher
 Spültabs|Spülmaschinentabs
 Putzmittel|Reiniger
 Batterien
+# Ergänzt 10.12.2026 (0.3.66): Katalog und Vorrat, die Alexa bisher nicht als Beispiel kannte
+Backpapier
+Bierschinken
+Butterkäse
+Cracker
+Croissant|Croissants
+Erdnussflips|Flips
+Estragonkraut
+Fleischwurst
+Fondor
+Frischkäse Alternative|veganer Frischkäse
+Gelierzucker zwei zu eins
+Gelierzucker drei zu eins
+Germknödel
+Gulaschgewürz
+Gummibärchen
+Hummus
+Isot Pfeffer
+Kakaogetränkepulver|Kakao|Kakaopulver für Getränke
+Kerbel
+Knorr Kräuter
+Kochschinken|Schinken
+Kondensmilch gezuckert
+Zartbitter Kuvertüre
+Leberwurst
+Maasdamer
+Malzpulver
+Mandelmilch|Mandeldrink
+Margarine vegan|vegane Margarine
+Marzipanmöhren
+Marzipanrohmasse
+Mokkabohnen
+Müsli
+Müsliriegel
+Nuss Nougat Creme|Nutella|Nusscreme
+Papiertüte|Papiertragetasche
+Paprika Edelsüß|Paprika edelsüß
+Paprikapulver geräuchert|geräuchertes Paprikapulver
+Paprikapulver rosenscharf
+Pesto
+Pingui
+Popcorn
+Putenbrust Aufschnitt|Putenaufschnitt
+Reiswaffeln
+Rinderbrühe
+Sahne fettreduziert|leichte Sahne
+Salami
+Salsasoße|Salsa|Salsa Soße
+Salzstangen
+Sauerteig Extrakt
+Saure Drachenzungen
+Schokoladen Cookies|Cookies|Kekse
+Schokoladenraspeln
+Schwarzer Pfeffer
+Stracke
+Studentenfutter
+Thymian getrocknet
+Urdbohnen
+Vadouvan
+Vegetarischer Aufschnitt
+Wodka
+Zitronensalzpaste

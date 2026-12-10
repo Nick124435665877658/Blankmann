@@ -28,6 +28,10 @@ Am besten am Computer. Kostenlos, keine Kreditkarte nötig. Der Skill bleibt pri
 - Eintragen legt immer **dazu**, ersetzt nichts.
 - **Ansagen:** „… was ist im Vorrat?“ · „… was ist im Kühlschrank?“ (lange Listen mit „weiter“)
 - **Einkaufsliste:** „… setz Milch auf die Einkaufsliste“ · „… zwei Liter Milch auf die Einkaufsliste“ · „… Einkaufsliste“ (dann eins nach dem anderen, zum Schluss „fertig“). Immer „Blankmann“ dazusagen, sonst landet es auf Amazons eigener Liste.
+- **Aufgebraucht (seit 0.3.66):** „… die Milch ist alle“ · „… die Eier sind leer“ · „… wir haben keine Butter mehr“ · „… dass die Milch alle ist“. Alexa setzt den Vorrat auf null, fragt „Sicher, dass du das Element Milch löschen willst?“ und danach „Soll ich Milch auf die Einkaufsliste setzen?“ (außer es steht schon drauf).
+- **Löschen (seit 0.3.66):** „… lösch die Milch“ · „… entferne Milch aus dem Vorrat“ – immer mit Sicherheitsabfrage. „Nein“ lässt alles, wie es ist.
+- **Von der Einkaufsliste streichen (seit 0.3.66):** „… streich Milch von der Einkaufsliste“ · „… wir brauchen keine Milch mehr“. Während du die Einkaufsliste bearbeitest, reicht „lösch Milch“.
+- Bei „ist alle“ und „lösch“ zählt nur der genaue Name: „Milch ist alle“ leert nie die Kokosmilch. Bei „Paprika“ fragt Alexa, ob rot oder gelb.
 - „… rückgängig“ (nimmt die letzte Alexa-Änderung zurück, bis 24 Stunden)
 - Nach jeder Änderung fragt Alexa „Noch was?“ – einfach weitermachen oder „nein“ sagen.
 - Mehrere Einträge (z. B. zwei Packungen Eier): das früheste MHD wird zuerst verbraucht.

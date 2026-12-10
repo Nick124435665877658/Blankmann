@@ -225,7 +225,7 @@ export function spokenCommand(value: string): { kind: 'empty' | 'delete' | 'unsh
   return null
 }
 
-// „Streich Milch von der Einkaufsliste“: offene Einträge der aktuellen Liste abhaken (Rückgängig macht den Haken wieder weg).
+// „Streich Milch von der Einkaufsliste“: offene Einträge der aktuellen Liste löschen (Rückgängig legt sie wieder an).
 async function shopRemove(names: string[], backend: AlexaBackend): Promise<AlexaResponse> {
   if (!names.length) return plain('Was soll von der Einkaufsliste runter?', { reprompt: 'Sag zum Beispiel: streich Milch von der Einkaufsliste.' })
   const open = (await backend.shopItems()).map(shopRow)

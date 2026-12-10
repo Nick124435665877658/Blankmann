@@ -62,9 +62,7 @@ function fakeBackend(start: AlexaPantryRow[], status: 'linked' | 'pending' = 'li
     async shopItems() { calls.push('shopItems'); return list.map((r, i) => ({ ...r, id: 'liste-' + i })).filter(r => !r.checked) },
     async shopRemove(label, ids) {
       calls.push('shopRemove:' + label)
-      const gone = new Set(ids.map(id => Number(id.replace('liste-', ''))))
-      const keep = list.filter((_, i) => !gone.has(i))
-      list.length = 0; list.push(...keep)
+      for (const id of ids) list[Number(id.replace('liste-', ''))].checked = true
     },
     async add(label, item) {
       calls.push('add:' + label)
@@ -522,11 +520,11 @@ console.log('14c. Aufgebraucht, Löschen, von der Einkaufsliste streichen (0.3.6
   attributes = {}
   await say('EinkaufIntent', food('brot'))
   c = await say('EinkaufLoeschenIntent', food('milch'))
-  expect(c === 'Okay, Milch von der Einkaufsliste gestrichen. Noch was?' && !db.list.some(r => r.name === 'Milch') && db.list.some(r => r.name === 'Brot'), '„Streich Milch von der Einkaufsliste“', [c, db.list])
+  expect(c === 'Okay, Milch von der Einkaufsliste gestrichen. Noch was?' && db.list.find(r => r.name === 'Milch')!.checked && !db.list.find(r => r.name === 'Brot')!.checked, '„Streich Milch von der Einkaufsliste“', [c, db.list])
   c = await say('EinkaufLoeschenIntent', food('käse'))
   expect(c === 'Käse steht nicht auf der Einkaufsliste. Noch was?', 'nicht auf der Liste', c)
   c = await say('LoeschenIntent', food('brot'))
-  expect(c === 'Okay, Brot von der Einkaufsliste gestrichen. Noch was?' && db.list.length === 0, 'im Einkaufslisten-Modus meint „lösch Brot“ die Liste', [c, db.list])
+  expect(c === 'Okay, Brot von der Einkaufsliste gestrichen. Noch was?' && db.list.every(r => r.checked), 'im Einkaufslisten-Modus meint „lösch Brot“ die Liste', [c, db.list])
 
   // Alexa schreibt den ganzen Satz ins Lebensmittel-Feld
   attributes = {}
